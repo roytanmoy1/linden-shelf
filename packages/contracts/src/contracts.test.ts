@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { enquiry, product } from '../../../tests/fixtures.js';
 import {
+  API_PATHS, CONTACT_FIELDS, isContactField, PRICE_FILTER_INPUT, RATING_FILTER_VALUES,
   catalogueQuerySchema,
   catalogueSchema,
   enquirySchema,
@@ -8,6 +9,22 @@ import {
   productIdParamSchema,
   productSchema,
 } from './index.js';
+
+it('keeps server route patterns and client product URLs on the same public API', () => {
+  expect(API_PATHS.product(':id')).toBe('/api/products/:id');
+  expect(API_PATHS.product(3)).toBe('/api/products/3');
+  expect(API_PATHS.photo(':id')).toBe('/api/products/:id/photo');
+  expect(API_PATHS.photo(3)).toBe('/api/products/3/photo');
+});
+
+it('accepts every form rating and the exact native price limits, but not the next cent', () => {
+  for (const minRating of RATING_FILTER_VALUES) {
+    expect(catalogueQuerySchema.safeParse({ minRating, minPrice: String(PRICE_FILTER_INPUT.min), maxPrice: String(PRICE_FILTER_INPUT.max) }).success).toBe(true);
+  }
+  expect(catalogueQuerySchema.safeParse({ maxPrice: String(PRICE_FILTER_INPUT.max + PRICE_FILTER_INPUT.step) }).success).toBe(false);
+  expect(CONTACT_FIELDS.every(isContactField)).toBe(true);
+  expect(isContactField('productId')).toBe(false);
+});
 
 it('recognizes only the JSON media type, independent of case or parameters', () => {
   expect(isJsonContentType(' Application/JSON ; charset=utf-8')).toBe(true);

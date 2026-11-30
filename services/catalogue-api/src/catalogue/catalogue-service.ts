@@ -9,6 +9,17 @@ const comparisons: Record<NonNullable<CatalogueQuery['sort']>, (first: Product, 
   'title-asc': (first, second) => first.title.localeCompare(second.title, 'en'),
 };
 
+const checkedQuerySchema = catalogueQuerySchema.brand<'CheckedCatalogueQuery'>();
+
+export function parseCatalogueQuery(input: unknown) {
+  const parsed = checkedQuerySchema.safeParse(input);
+  if (parsed.success) return parsed.data;
+  if (parsed.error.issues.some((issue) => issue.code === 'invalid_type' || issue.code === 'unrecognized_keys')) {
+    throw new ApiError('BAD_REQUEST');
+  }
+  throw parsed.error;
+}
+
 export class CatalogueService {
   constructor(private readonly source: ProductSource, private readonly featuredProductIds: readonly number[]) {}
 
@@ -30,14 +41,11 @@ export class CatalogueService {
   }
 
   async list(input: unknown = {}): Promise<CatalogueResponse> {
-    const parsed = catalogueQuerySchema.safeParse(input);
-    if (!parsed.success) {
-      if (parsed.error.issues.some((issue) => issue.code === 'invalid_type' || issue.code === 'unrecognized_keys')) {
-        throw new ApiError('BAD_REQUEST');
-      }
-      throw parsed.error;
-    }
-    const { category, q: queryText, minPrice, maxPrice, minRating, featured, sort, page } = parsed.data;
+    return this.findProducts(parseCatalogueQuery(input));
+  }
+
+  async findProducts(filters: ReturnType<typeof parseCatalogueQuery>): Promise<CatalogueResponse> {
+    const { category, q: queryText, minPrice, maxPrice, minRating, featured, sort, page } = filters;
     const allProducts = await this.source.getProducts();
     if (category && !allProducts.some((product) => product.category === category)) {
       throw new ApiError('NOT_FOUND');
@@ -72,6 +80,7 @@ export class CatalogueService {
   }
 
   async getPhoto(id: number) {
+    if (this.source.getPhotoById) return this.source.getPhotoById(id);
     const product = await this.getProduct(id);
     return this.source.getPhoto(product.image);
   }

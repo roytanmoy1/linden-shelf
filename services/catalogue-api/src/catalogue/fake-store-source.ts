@@ -1,17 +1,11 @@
-import { catalogueSchema, isJsonContentType, productSchema, type Product } from '@linden-shelf/contracts';
+import { catalogueSchema, isJsonContentType, JSON_MEDIA_TYPE, productSchema, type Product } from '@linden-shelf/contracts';
 import type { Config } from '../config.js';
 import { ApiError } from '../http/errors.js';
 import type { ProductSource } from './product-source.js';
+import { isPhotoType, MAX_PHOTO_BYTES, photoAccept, validatedPhoto } from './raster-photo.js';
 
 const MAX_CATALOGUE_BYTES = 1024 * 1024;
-const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const SNAPSHOT_MS = 30000;
-const photoSignatures = new Map<string, (bytes: Buffer) => boolean>([
-  ['image/jpeg', (bytes) => bytes.subarray(0, 3).toString('hex') === 'ffd8ff'],
-  ['image/png', (bytes) => bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'],
-  ['image/webp', (bytes) => bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP'],
-]);
-const photoAccept = [...photoSignatures.keys()].join(', ');
 
 function boundedBody(response: Response, validType: boolean, limit: number): Response {
   const available = response.ok && !response.redirected;
@@ -66,7 +60,7 @@ export class FakeStoreProductSource implements ProductSource {
   }
 
   private fetchProducts(): Promise<Product[]> {
-    return this.read(this.productsUrl, 'application/json', async (response) => {
+    return this.read(this.productsUrl, JSON_MEDIA_TYPE, async (response) => {
       const body = await boundedBody(response, isJsonContentType(response.headers.get('content-type')), MAX_CATALOGUE_BYTES).json();
       const parsed = catalogueSchema.safeParse(body);
       if (!parsed.success) throw new ApiError('UPSTREAM_INVALID_DATA');
@@ -78,11 +72,8 @@ export class FakeStoreProductSource implements ProductSource {
     if (!productSchema.shape.image.safeParse(url).success) throw new ApiError('UPSTREAM_INVALID_DATA');
     return this.read(url, photoAccept, async (response) => {
       const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
-      const matches = photoSignatures.get(contentType);
-      const body = boundedBody(response, !!matches, MAX_PHOTO_BYTES);
-      const bytes = Buffer.from(await body.arrayBuffer());
-      if (!matches?.(bytes)) throw new ApiError('UPSTREAM_INVALID_DATA');
-      return { bytes, contentType };
+      const body = boundedBody(response, isPhotoType(contentType), MAX_PHOTO_BYTES);
+      return validatedPhoto(contentType, Buffer.from(await body.arrayBuffer()));
     });
   }
 

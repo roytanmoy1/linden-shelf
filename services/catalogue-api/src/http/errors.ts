@@ -1,4 +1,4 @@
-import type { ErrorCode, ErrorResponse } from '@linden-shelf/contracts';
+import { catalogueQueryFields, enquirySchema, type ErrorCode, type ErrorResponse } from '@linden-shelf/contracts';
 import type { ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 
@@ -17,6 +17,10 @@ const definitions: Record<ErrorCode, { status: number; message: string }> = {
   INTERNAL_ERROR: { status: 500, message: 'The request could not be completed.' },
 };
 
+export function errorBody(code: ErrorCode, message: string, details: ErrorResponse['error']['details'] = null): ErrorResponse {
+  return { error: { code, message, details } };
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -27,11 +31,11 @@ export class ApiError extends Error {
   }
 
   toResponse(): ErrorResponse {
-    return { error: { code: this.code, message: this.message, details: this.details } };
+    return errorBody(this.code, this.message, this.details);
   }
 }
 
-const safeFields = new Set(['productId', 'name', 'email', 'message', 'category', 'q', 'id']);
+const safeFields = new Set(['id', ...Object.keys(enquirySchema.shape), ...catalogueQueryFields]);
 const bodyErrors = new Map<string, ErrorCode>([
   ['entity.too.large', 'PAYLOAD_TOO_LARGE'],
   ['entity.parse.failed', 'BAD_REQUEST'],

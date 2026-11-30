@@ -1,4 +1,4 @@
-import type { Product } from '@linden-shelf/contracts';
+import { API_PATHS, type Product } from '@linden-shelf/contracts';
 import { Bookmark, ImageOff, RotateCcw, Star } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -13,7 +13,7 @@ export function ProductImage({ product, priority = false, onRetry }: { product: 
     {failedUrl === product.image ? <span className="image-unavailable"><ImageOff size={28} aria-hidden="true" />Image unavailable
       {onRetry && <button type="button" className="secondary-control" onClick={() => { setLoadedUrl(undefined); setFailedUrl(undefined); onRetry(); }}>
         <RotateCcw size={16} aria-hidden="true" />Retry photo</button>}</span>
-      : <img key={product.image} src={`/api/products/${product.id}/photo`} alt={product.title} width={480} height={360} decoding="async"
+      : <img key={product.image} src={API_PATHS.photo(product.id)} alt={product.title} width={480} height={360} decoding="async"
         loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : 'auto'}
         onLoad={() => setLoadedUrl(product.image)} onError={() => setFailedUrl(product.image)} />}
   </div>;

@@ -15,7 +15,7 @@ const verify = expect.configure({ timeout: 15000 });
 const marker = `reviewer-${randomUUID()}`;
 const replyTo = `${marker}@example.test`;
 const controlled = process.env.REVIEWER_CONTROLLED_SUPPLIER === 'true';
-const sourceLabel = controlled ? 'controlled supplier and photo' : 'live Fake Store';
+const sourceLabel = controlled ? 'controlled supplier and photo' : 'configured catalogue source';
 const width = Number(process.env.REVIEWER_WIDTH ?? 1440);
 assert([320, 390, 1440].includes(width), 'REVIEWER_WIDTH must be 320, 390 or 1440');
 const engines = { chromium, firefox, webkit };
@@ -26,6 +26,11 @@ assert(engine !== 'firefox' || width === 1440, 'Use the desktop width for Firefo
 async function json(url, status = 200) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
   assert.match(response.headers.get('content-type') ?? '', /^application\/json\b/);
+  if (new URL(url).origin === web) {
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(response.headers.get('content-security-policy') ?? '', /^default-src 'none';[^,]*frame-ancestors 'none'[^,]*$/);
+  }
   const body = await response.json();
   const code = body?.error?.code;
   assert.equal(response.status, status, `${new URL(url).pathname}: HTTP ${response.status}${typeof code === 'string' && /^[A-Z_]{1,40}$/.test(code) ? ` (${code})` : ''}`);

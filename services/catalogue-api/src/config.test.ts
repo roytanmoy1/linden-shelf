@@ -11,6 +11,7 @@ describe('startup configuration', () => {
   it('validates explicit safe native defaults', () => {
     expect(readConfig({})).toEqual({
       host: '127.0.0.1', port: 3001, trustIngressProxy: false,
+      databaseUrl: undefined, hosted: false, rateLimitSecret: undefined,
       allowedOrigins: ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:5173', 'http://127.0.0.1:5173'],
       productApiBaseUrl: 'https://fakestoreapi.com', productTimeoutMs: 5000,
       featuredProductIds: [3, 5, 11, 18, 20],
@@ -19,6 +20,16 @@ describe('startup configuration', () => {
       smtpGreetingTimeoutMs: 5000, smtpSocketTimeoutMs: 10000,
       mailFrom: 'catalogue@lindenshelf.test', salesEmail: 'sales@lindenshelf.test',
     });
+  });
+
+  it('requires explicit production settings on Vercel while keeping native startup account-free', () => {
+    expect(() => readConfig({ VERCEL: '1' })).toThrow(/DATABASE_URL/);
+    const config = readConfig({ VERCEL: '1', DATABASE_URL: 'postgresql://db.example.test/catalogue?sslmode=require',
+      ALLOWED_ORIGINS: 'https://store.example.test', RATE_LIMIT_SECRET: 't'.repeat(32), SMTP_HOST: 'mail.example.test',
+      SMTP_PORT: '587', SMTP_USER: 'demo', SMTP_PASSWORD: 'synthetic', MAIL_FROM: 'from@example.test', SALES_EMAIL: 'sales@example.test' });
+    expect(config.hosted).toBe(true);
+    expect(config.databaseUrl).toContain('db.example.test/catalogue');
+    expect(readConfig({ DATABASE_URL: 'postgres://localhost:5432/catalogue' }).hosted).toBe(false);
   });
 
   it('normalizes configured origins and supports paired SMTP credentials', () => {
@@ -48,6 +59,8 @@ describe('startup configuration', () => {
   });
 
   it.each([
+    ['DATABASE_URL', 'https://example.test/invalid'], ['DATABASE_URL', 'postgres://remote.test/db?sslmode=disable'],
+    ['DATABASE_URL', 'postgres://localhost/'], ['RATE_LIMIT_SECRET', 'too-short'],
     ['PORT', '0'], ['PORT', '65536'], ['PORT', '1e3'], ['PORT', ''],
     ['TRUST_INGRESS_PROXY', 'yes'], ['TRUST_INGRESS_PROXY', '2'],
     ['HOST', 'example.test'], ['ALLOWED_ORIGINS', '*'], ['ALLOWED_ORIGINS', 'null'],

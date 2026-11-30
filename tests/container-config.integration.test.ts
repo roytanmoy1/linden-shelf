@@ -56,6 +56,12 @@ describe('container configuration (static checks, not a Docker runtime test)', (
     expect(nginx).toContain("img-src 'self';");
   });
 
+  it('lets the API supply its security headers without inheriting the storefront policy', () => {
+    const api = nginx.match(/location ~ \^\/api[^{]*\{([^}]*)\}/)?.[1];
+    expect(api).toContain('add_header_inherit off;');
+    expect(api).not.toContain('proxy_hide_header');
+  });
+
   it('negotiates gzip only for public static bundles', () => {
     const assets = nginx.match(/location\s+\/assets\/\s*\{[^}]*\}/)?.[0] ?? '';
     expect(assets).toContain('gzip on;');
@@ -100,7 +106,7 @@ describe('container configuration (static checks, not a Docker runtime test)', (
     const commands = workflow.jobs.checks.steps.flatMap((step) => step.run ? [step.run] : []);
     expect(commands).toEqual([
       'npm ci', 'npm run test:coverage', 'npm run lint', 'npm run typecheck',
-      'npm run build', 'node tests/server-smoke.mjs', 'npm audit --audit-level=high',
+      'npm run build:vercel', 'npm run test:platform', 'node tests/server-smoke.mjs', 'npm audit --audit-level=high',
     ]);
   });
 

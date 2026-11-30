@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { productIdSchema } from './catalogue.js';
+import { CONTACT_FIELDS, ENQUIRY_BOUNDS, type ContactField } from './constants.js';
 
-export const ENQUIRY_BOUNDS = { name: 100, email: 254, message: 2000, bodyBytes: 16 * 1024 } as const;
+export const isContactField = (value: unknown): value is ContactField => CONTACT_FIELDS.some((field) => field === value);
 const headerSafeText = z.string().refine((value) => !/\p{Cc}/u.test(value));
 export const emailSchema = headerSafeText.pipe(z.string().trim().max(ENQUIRY_BOUNDS.email).pipe(z.email()));
 

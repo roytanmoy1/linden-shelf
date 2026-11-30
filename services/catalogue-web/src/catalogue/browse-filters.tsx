@@ -1,6 +1,6 @@
-import { catalogueQuerySchema, type CatalogueQuery } from '@linden-shelf/contracts';
+import { catalogueQuerySchema, PRICE_FILTER_INPUT, RATING_FILTER_VALUES, type CatalogueQuery } from '@linden-shelf/contracts';
 import { ChevronDown, SlidersHorizontal, X } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type ComponentProps } from 'react';
 
 interface FilterProps {
   filters: CatalogueQuery;
@@ -8,6 +8,11 @@ interface FilterProps {
   apply: (next: CatalogueQuery) => void;
   clear: () => void;
   activeCount: number;
+}
+
+export function SelectPicker({ wrapperClassName, ...select }: ComponentProps<'select'> & { wrapperClassName?: string }) {
+  return <span className={wrapperClassName ? `select-picker ${wrapperClassName}` : 'select-picker'}>
+    <select {...select} /><ChevronDown size={16} aria-hidden="true" /></span>;
 }
 
 function FilterForm({ filters, categories, apply, clear, activeCount }: FilterProps) {
@@ -30,17 +35,17 @@ function FilterForm({ filters, categories, apply, clear, activeCount }: FilterPr
     setError('');
     apply(parsed.data);
   }}>
-    <label className="facet-group">Category<span className="select-picker"><select name="category" defaultValue={filters.category ?? ''}>
+    <label className="facet-group">Category<SelectPicker name="category" defaultValue={filters.category ?? ''}>
       <option value="">All categories</option>{categories.map((name) => <option key={name} value={name}>{name}</option>)}
-    </select><ChevronDown size={16} aria-hidden="true" /></span></label>
+    </SelectPicker></label>
     <fieldset className="facet-group"><legend>Price (USD)</legend><div className="price-fields">
-      <label>Minimum price<input type="number" name="minPrice" min="0" max="999999999.99" step="0.01" placeholder="0" defaultValue={filters.minPrice ?? ''} /></label>
-      <label>Maximum price<input type="number" name="maxPrice" min="0" max="999999999.99" step="0.01" placeholder="Any" defaultValue={filters.maxPrice ?? ''}
+      <label>Minimum price<input type="number" name="minPrice" {...PRICE_FILTER_INPUT} placeholder="0" defaultValue={filters.minPrice ?? ''} /></label>
+      <label>Maximum price<input type="number" name="maxPrice" {...PRICE_FILTER_INPUT} placeholder="Any" defaultValue={filters.maxPrice ?? ''}
         aria-invalid={!!error} aria-describedby={error ? errorId : undefined} /></label>
     </div>{error && <span id={errorId} className="field-error" role="alert">{error}</span>}</fieldset>
-    <label className="facet-group">Minimum rating<span className="select-picker"><select name="minRating" defaultValue={filters.minRating ?? ''}>
-      <option value="">Any rating</option>{[5, 4, 3, 2, 1].map((stars) => <option key={stars} value={stars}>{stars} {stars === 1 ? 'star' : 'stars'} &amp; up</option>)}
-    </select><ChevronDown size={16} aria-hidden="true" /></span></label>
+    <label className="facet-group">Minimum rating<SelectPicker name="minRating" defaultValue={filters.minRating ?? ''}>
+      <option value="">Any rating</option>{RATING_FILTER_VALUES.map((stars) => <option key={stars} value={stars}>{stars} {stars === '1' ? 'star' : 'stars'} &amp; up</option>)}
+    </SelectPicker></label>
     <label className="check-field"><input type="checkbox" name="featured" value="1" defaultChecked={filters.featured === '1'} />Editorial picks only</label>
     <button type="submit" className="primary-control">Apply filters</button>
     {activeCount > 0 && <button className="text-control" type="button" onClick={clear}>Clear filters</button>}

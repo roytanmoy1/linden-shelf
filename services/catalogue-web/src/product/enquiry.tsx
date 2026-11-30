@@ -1,5 +1,5 @@
 import { Button, Field, Input, MessageBar, MessageBarBody, Textarea } from '@fluentui/react-components';
-import { ENQUIRY_BOUNDS, enquirySchema, type Product } from '@linden-shelf/contracts';
+import { ENQUIRY_BOUNDS, type ContactField, type Product } from '@linden-shelf/contracts';
 import { CheckCircle2, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, type ApiClient } from '../api/client.js';
@@ -9,8 +9,7 @@ const validationMessages = {
   name: `Enter a valid name (1-${ENQUIRY_BOUNDS.name} characters).`,
   email: 'Enter a valid email address.',
   message: `Keep your message within ${ENQUIRY_BOUNDS.message} characters.`,
-};
-type ContactField = keyof typeof validationMessages;
+} satisfies Record<ContactField, string>;
 
 export function Enquiry({ product, client, onCancel }: { product: Product; client: ApiClient; onCancel: () => void }) {
   const [pending, setPending] = useState(false);
@@ -31,35 +30,27 @@ export function Enquiry({ product, client, onCancel }: { product: Product; clien
     if (!pending && first) formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
   }, [errors, pending]);
 
-  function showFieldErrors(fields: string[]) {
-    const knownFields = fields.filter((field): field is ContactField => Object.hasOwn(validationMessages, field));
-    setErrors(Object.fromEntries(knownFields.map((field) => [field, validationMessages[field]])));
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (activeRequest.current) return;
     const values = new FormData(event.currentTarget);
-    const enquiry = enquirySchema.safeParse({
-      productId: product.id, name: values.get('name'), email: values.get('email'), message: values.get('message'),
-    });
+    const text = (field: ContactField) => {
+      const value = values.get(field);
+      return typeof value === 'string' ? value : '';
+    };
     setFailure(null);
-    if (!enquiry.success) {
-      showFieldErrors(enquiry.error.issues.map((issue) => String(issue.path[0])));
-      return;
-    }
     setErrors({});
     const controller = new AbortController();
     activeRequest.current = controller;
     setPending(true);
     try {
-      await client.sendEnquiry(enquiry.data, controller.signal);
+      await client.sendEnquiry({ productId: product.id, name: text('name'), email: text('email'), message: text('message') }, controller.signal);
       if (!controller.signal.aborted) setSent(true);
     } catch (error) {
       if (controller.signal.aborted) return;
       const failure = error instanceof ApiError ? error : new ApiError('INTERNAL_ERROR');
-      setFailure(failure);
-      showFieldErrors(failure.fields);
+      if (failure.code !== 'VALIDATION_ERROR' || failure.status !== 0 || !failure.fields.length) setFailure(failure);
+      setErrors(Object.fromEntries(failure.fields.map((field) => [field, validationMessages[field]])));
     } finally {
       activeRequest.current = null;
       if (!controller.signal.aborted) setPending(false);
