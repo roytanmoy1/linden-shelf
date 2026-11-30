@@ -17,6 +17,8 @@
 **/.npmrc
 **/.git
 **/.tools
+**/.vercel
+**/.local-data
 **/.azure
 **/.vscode
 **/*.test.ts

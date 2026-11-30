@@ -25,17 +25,23 @@ function setup(mailer?: EnquiryMailer, trustIngressProxy = false) {
   const rateLimitStore = new MemoryStore();
   stores.push(rateLimitStore);
   const config = readConfig({});
+  const catalogue = new CatalogueService(source, config.featuredProductIds);
   const app = createApp({
-    catalogue: new CatalogueService(source, config.featuredProductIds), mailer: mailer ?? { send },
+    catalogue, mailer: mailer ?? { send },
     allowedOrigins: config.allowedOrigins, rateLimitStore, trustIngressProxy,
   });
-  return { app, source, send };
+  return { app, catalogue, source, send };
 }
 
 function expectError(response: TestResponse, status: number, code: ErrorCode) {
   expect(response.status).toBe(status);
   expect(errorResponseSchema.parse(response.body).error.code).toBe(code);
   expect(response.headers['content-type']).toMatch(/application\/json/);
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.headers['referrer-policy']).toBe('no-referrer');
+  expect(response.headers['x-content-type-options']).toBe('nosniff');
+  expect(response.headers['x-frame-options']).toBe('DENY');
+  expect(response.headers['content-security-policy']).toContain("frame-ancestors 'none'");
   expect(response.body.error).not.toHaveProperty('stack');
 }
 
@@ -46,12 +52,29 @@ afterEach(() => {
 });
 
 describe('HTTP catalogue boundary (local ephemeral HTTP, fake external dependencies)', () => {
+  it('only hands normalized queries or valid IDs to catalogue lookups', async () => {
+    const { app, catalogue, source } = setup();
+    const search = vi.spyOn(catalogue, 'findProducts');
+    const detail = vi.spyOn(catalogue, 'getProduct');
+    const photo = vi.spyOn(catalogue, 'getPhoto');
+    expectError(await request(app).get('/api/products?q=one&q=two'), 400, 'BAD_REQUEST');
+    const invalidRange = await request(app).get('/api/products?minPrice=9&maxPrice=2');
+    expectError(invalidRange, 422, 'VALIDATION_ERROR');
+    expect(invalidRange.body.error.details).toEqual({ maxPrice: ['Invalid value.'] });
+    expectError(await request(app).get('/api/products/0'), 400, 'BAD_REQUEST');
+    expectError(await request(app).get('/api/products/0/photo'), 400, 'BAD_REQUEST');
+    expect(search).not.toHaveBeenCalled(); expect(detail).not.toHaveBeenCalled(); expect(photo).not.toHaveBeenCalled();
+    expect(source.getProducts).not.toHaveBeenCalled();
+    await request(app).get('/api/products?q=%20cotton%20&category=%20%20').expect(200);
+    expect(search).toHaveBeenCalledExactlyOnceWith({ q: 'cotton' });
+  });
+
   it('limits browser caching to successful public reads and always resolves enquiries fresh', async () => {
     const { app, source } = setup();
-    for (const path of ['/api/categories', '/api/products/featured', '/api/products/3']) {
+    for (const path of ['/api/categories', '/api/products/featured', '/api/products/3', '/api/products/3/photo']) {
       expect((await request(app).get(path)).headers['cache-control']).toBe('private, max-age=15, must-revalidate');
     }
-    for (const path of ['/api/products?q=cotton', '/api/products/999']) {
+    for (const path of ['/api/products?q=cotton', '/api/products/999', '/api/products/3?extra=1', '/api/products/3/photo?extra=1']) {
       expect((await request(app).get(path)).headers['cache-control']).toBe('no-store');
     }
     const response = await request(app).post('/api/enquiries').send(enquiry({ productId: 3 }));
@@ -168,9 +191,32 @@ describe('HTTP catalogue boundary (local ephemeral HTTP, fake external dependenc
 });
 
 describe('HTTP enquiry boundary', () => {
+  it('checks origin, then media type, then payload before reading products or sending mail', async () => {
+    const { app, source, send } = setup();
+    const submit = (origin: string, type: string, text: string) => request(app).post('/api/enquiries')
+      .set('Origin', origin).set('Content-Type', type).send(text);
+    const allowed = 'http://localhost:5173';
+    expectError(await submit('https://unlisted.example.test', 'text/plain', 'not JSON'), 403, 'ORIGIN_NOT_ALLOWED');
+    expectError(await submit(allowed, 'text/plain', 'not JSON'), 415, 'UNSUPPORTED_MEDIA_TYPE');
+    expectError(await submit(allowed, 'application/json', '{}'), 422, 'VALIDATION_ERROR');
+    expect(source.getProducts).not.toHaveBeenCalled(); expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([['PUT', 'Content-Type'], ['POST', 'Content-Type, X-Extra']])(
+    'rejects an unsupported preflight (%s; %s) before any application work', async (method, headers) => {
+      const { app, source, send } = setup();
+      const response = await request(app).options('/api/enquiries').set('Origin', 'http://localhost:5173')
+        .set('Access-Control-Request-Method', method).set('Access-Control-Request-Headers', headers);
+      expectError(response, 400, 'BAD_REQUEST');
+      expect(response.headers['access-control-allow-methods']).toBeUndefined();
+      expect(source.getProducts).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
   it('validates, resolves server product details, awaits mail and returns only sent status', async () => {
     const { app, source, send } = setup();
-    const response = await request(app).post('/api/enquiries').send(enquiry({ name: '  Alex Example  ', message: '  Hello  ' }));
+    const response = await request(app).post('/api/enquiries').send(enquiry({ name: '  Alex Example  ', email: '  alex@example.test  ', message: '  Hello  ' }));
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ status: 'sent' });
     expect(send).toHaveBeenCalledExactlyOnceWith(enquiry({ message: 'Hello' }), expect.objectContaining({ id: 3, title: 'Cotton jacket' }));
@@ -284,6 +330,22 @@ describe('HTTP enquiry boundary', () => {
 });
 
 describe('HTTP origin and attempt limits', () => {
+  it('lets an allowed origin read Retry-After on 429 without granting a disallowed origin access', async () => {
+    const { app, source, send } = setup();
+    const origin = 'http://localhost:5173';
+    for (let attempt = 0; attempt < 5; attempt++) await request(app).post('/api/enquiries').send({}).expect(422);
+    const limited = await request(app).post('/api/enquiries').set('Origin', origin).send(enquiry());
+    expectError(limited, 429, 'RATE_LIMITED');
+    expect(limited.headers['access-control-allow-origin']).toBe(origin);
+    expect(limited.headers['access-control-expose-headers']).toBe('Retry-After');
+    expect(limited.headers.vary).toContain('Origin');
+    expect(limited.headers['retry-after']).toBeDefined();
+    const denied = await request(app).post('/api/enquiries').set('Origin', 'https://unlisted.example.test').send(enquiry());
+    expectError(denied, 429, 'RATE_LIMITED');
+    expect(denied.headers['access-control-allow-origin']).toBeUndefined();
+    expect(source.getProducts).not.toHaveBeenCalled(); expect(send).not.toHaveBeenCalled();
+  });
+
   it.each(['http://localhost:3000', 'http://localhost:5173'])('allows only the explicitly configured origin %s', async (origin) => {
     const { app } = setup();
     const response = await request(app).get('/api/products/featured').set('Origin', origin);
@@ -306,10 +368,12 @@ describe('HTTP origin and attempt limits', () => {
     const { app, source, send } = setup();
     for (let attempt = 0; attempt < 6; attempt += 1) {
       const response = await request(app).options('/api/enquiries').set('Origin', 'http://localhost:5173')
-        .set('Access-Control-Request-Method', 'POST').set('Access-Control-Request-Headers', 'Content-Type');
+        .set('Access-Control-Request-Method', 'POST').set('Access-Control-Request-Headers', 'content-TYPE');
       expect(response.status).toBe(204);
       expect(response.headers['access-control-allow-methods']).toBe('POST');
       expect(response.headers['access-control-allow-headers']).toBe('Content-Type');
+      expect(response.headers.vary).toContain('Access-Control-Request-Method');
+      expect(response.headers.vary).toContain('Access-Control-Request-Headers');
     }
     expect((await request(app).post('/api/enquiries').send(enquiry())).status).toBe(200);
     expect(source.getProducts).toHaveBeenCalledTimes(1);

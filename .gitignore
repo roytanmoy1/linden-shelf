@@ -21,6 +21,8 @@ logs/
 *.p12
 .npmrc
 .tools/
+.vercel/
+.local-data/
 .azure/
 .vscode/
 .idea/

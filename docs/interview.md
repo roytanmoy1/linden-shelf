@@ -1,6 +1,6 @@
 # Explain Linden Shelf
 
-**Thirty-second explanation:** Linden Shelf is an enquiry catalogue, not a checkout. React owns navigation, accessible presentation and transient form state. Express validates HTTP input. The catalogue service chooses, filters, sorts and pages products. Two replaceable adapters handle the supplier and SMTP. No application database, account or payment is needed.
+**Thirty-second explanation:** React renders the catalogue; any client can use the same Express API. The catalogue service selects and pages products. A local demo can use the supplier with no account. The hosted source reads imported records and photos from PostgreSQL. SMTP acceptance, not a client click, confirms a sales enquiry.
 
 ## Data Flow
 
@@ -16,6 +16,8 @@ Service --> Source[ProductSource]
 Source -->|browse| Cache[One validated snapshot: 30 seconds]
 Cache -->|miss or expiry| Store[Fake Store API]
 Source -->|fresh read for enquiry| Store
+Source -->|database mode: read records and photo bytes| DB[(PostgreSQL / Neon)]
+Import[Explicit catalogue sync] -->|validated atomic snapshot| DB
 Store -->|product JSON| Source
 Service -->|ordered results and page totals| API
 API -->|JSON| Client
@@ -29,7 +31,7 @@ Mailer -->|SMTP| Inbox[Mailpit sales inbox]
 
 | Data | Owner and lifetime |
 | --- | --- |
-| Product records and image bytes | The supplier is authoritative. One bounded, validated catalogue snapshot lasts 30 seconds per API process. Photos are served by product ID with a 4 MiB cap and 15-second private browser caching. A failed fetch never returns stale data as fallback. |
+| Product records and image bytes | In database mode, the last successful import is authoritative; reads do not contact the supplier. In supplier-only mode, a validated snapshot may be reused for 30 seconds. Errors do not cause a provider switch. |
 | Editorial picks | Five ordered IDs in server configuration (`FEATURED_PRODUCT_IDS`). Ratings are separate supplier data. |
 | Search, facets, sort, current page | The URL. Back, Forward, refresh and opening a link in another tab reconstruct the view. A product tile also keeps an internal return location in history state; a direct detail URL has a safe browse fallback. |
 | Recent searches | Up to five explicitly submitted terms on this browser origin. Other tabs receive storage events. Clear history removes them. Typing alone stores nothing. A shared device can expose saved terms. |
@@ -40,7 +42,7 @@ Mailer -->|SMTP| Inbox[Mailpit sales inbox]
 
 | Open | Question to answer |
 | --- | --- |
-| [server.ts](../services/catalogue-api/src/server.ts) | Where are the real supplier and mailer constructed? This is the one place that wires them into the app. |
+| [runtime.ts](../services/catalogue-api/src/runtime.ts) | How are storage, shared quotas and the SMTP adapter selected for both Node and Vercel? |
 | [app.ts](../services/catalogue-api/src/app.ts) | What gets accepted over HTTP? Find the routes, allowed origins, request limit and JSON-only enquiry boundary. |
 | [catalogue-service.ts](../services/catalogue-api/src/catalogue/catalogue-service.ts) | Where do the chosen IDs, category ordering and search matching live? Notice that this file never calls `fetch`. |
 | [fake-store-source.ts](../services/catalogue-api/src/catalogue/fake-store-source.ts) | Where does network data become trusted product data? Follow the deadline, byte limit and [product schema](../packages/contracts/src/catalogue.ts). |

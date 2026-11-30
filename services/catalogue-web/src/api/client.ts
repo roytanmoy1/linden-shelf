@@ -1,41 +1,25 @@
 import {
-  catalogueParams, catalogueQuerySchema, catalogueResponseSchema, categoriesResponseSchema,
+  API_PATHS, catalogueParams, catalogueQuerySchema, catalogueResponseSchema, categoriesResponseSchema,
   enquiryResponseSchema, enquirySchema, errorResponseSchema, featuredProductsResponseSchema,
-  isJsonContentType, productIdParamSchema, productResponseSchema,
-  type CatalogueQuery, type CatalogueResponse, type CategoriesResponse, type Enquiry,
-  type EnquiryResponse, type ErrorCode, type FeaturedProductsResponse, type ProductResponse,
+  HTTP_HEADERS, isContactField, isJsonContentType, JSON_MEDIA_TYPE, productIdParamSchema, productResponseSchema,
+  type CatalogueQuery, type CatalogueResponse, type CategoriesResponse, type ContactField, type Enquiry,
+  type EnquiryResponse, type FeaturedProductsResponse, type ProductResponse,
 } from '@linden-shelf/contracts';
 import type { z } from 'zod';
-
-const messages = {
-  BAD_REQUEST: 'This address or search is not valid.',
-  VALIDATION_ERROR: 'Check the highlighted fields and try again.',
-  NOT_FOUND: 'This page or product could not be found.',
-  ORIGIN_NOT_ALLOWED: 'This request could not be accepted. Reopen the catalogue and try again.',
-  PAYLOAD_TOO_LARGE: 'Your enquiry is too long. Shorten it and try again.',
-  UNSUPPORTED_MEDIA_TYPE: 'This request could not be accepted. Reload the page and try again.',
-  RATE_LIMITED: 'Too many enquiry attempts. Please wait before trying again.',
-  UPSTREAM_ERROR: 'The catalogue is temporarily unavailable. Please try again.',
-  UPSTREAM_INVALID_DATA: 'The catalogue could not be loaded. Please try again.',
-  UPSTREAM_TIMEOUT: 'The catalogue took too long to respond. Please try again.',
-  MAIL_UNAVAILABLE: 'We could not confirm your enquiry was sent. Your details are still here.',
-  INTERNAL_ERROR: 'Something went wrong. Please try again.',
-  INVALID_RESPONSE: 'We could not confirm the response. Please try again.',
-  NETWORK_ERROR: 'The connection was interrupted. Please check your connection and try again.',
-} satisfies Record<ErrorCode | 'INVALID_RESPONSE' | 'NETWORK_ERROR', string>;
+import { API_MESSAGES, MAX_RETRY_AFTER_SECONDS } from './constants.js';
 
 export class ApiError extends Error {
-  readonly code: keyof typeof messages;
+  readonly code: keyof typeof API_MESSAGES;
   readonly status: number;
-  readonly fields: string[];
+  readonly fields: ContactField[];
   readonly retryAfterSeconds: number | null;
 
-  constructor(code: keyof typeof messages, status = 0, fields: string[] = [], retryAfterSeconds: number | null = null) {
-    super(messages[code]);
+  constructor(code: keyof typeof API_MESSAGES, status = 0, fields: readonly unknown[] = [], retryAfterSeconds: number | null = null) {
+    super(API_MESSAGES[code]);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
-    this.fields = fields;
+    this.fields = [...new Set(fields.filter(isContactField))];
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
@@ -49,36 +33,36 @@ export interface ApiClient {
 }
 
 export function createApiClient(fetcher: typeof fetch = fetch): ApiClient {
-  async function request<Value>(path: string, schema: z.ZodType<Value>, options: RequestInit): Promise<Value> {
+  async function request<Value>(path: string, schema: z.ZodType<Value>, signal?: AbortSignal, options: Pick<RequestInit, 'body' | 'method' | 'cache'> = {}): Promise<Value> {
     let response: Response;
     try {
       response = await fetcher(path, {
-        credentials: 'same-origin', redirect: 'error', cache: 'default',
-        headers: { Accept: 'application/json' }, ...options,
+        credentials: 'same-origin', redirect: 'error', cache: 'default', signal: signal ?? null,
+        ...options, headers: { Accept: JSON_MEDIA_TYPE, ...(options.body === undefined ? {} : { [HTTP_HEADERS.contentType]: JSON_MEDIA_TYPE }) },
       });
     } catch {
-      if (options.signal?.aborted) throw options.signal.reason;
+      if (signal?.aborted) throw signal.reason;
       throw new ApiError('NETWORK_ERROR');
     }
     let body: unknown;
     try {
-      if (!isJsonContentType(response.headers.get('Content-Type'))) {
+      if (!isJsonContentType(response.headers.get(HTTP_HEADERS.contentType))) {
         throw new Error('Invalid content type');
       }
       body = await response.json();
     } catch {
-      if (options.signal?.aborted) throw options.signal.reason;
+      if (signal?.aborted) throw signal.reason;
       throw new ApiError('INVALID_RESPONSE', response.status);
     }
     if (!response.ok) {
       const failure = errorResponseSchema.safeParse(body);
       if (!failure.success) throw new ApiError('INVALID_RESPONSE', response.status);
-      const retryHeader = response.headers.get('Retry-After') ?? '';
+      const retryHeader = response.headers.get(HTTP_HEADERS.retryAfter) ?? '';
       const retrySeconds = /^\d+$/.test(retryHeader) ? Number(retryHeader) : NaN;
       throw new ApiError(
         failure.data.error.code, response.status,
-        Object.keys(failure.data.error.details ?? {}).filter((field) => ['name', 'email', 'message'].includes(field)),
-        Number.isSafeInteger(retrySeconds) && retrySeconds > 0 && retrySeconds <= 86400 ? retrySeconds : null,
+        Object.keys(failure.data.error.details ?? {}),
+        Number.isSafeInteger(retrySeconds) && retrySeconds > 0 && retrySeconds <= MAX_RETRY_AFTER_SECONDS ? retrySeconds : null,
       );
     }
     const result = schema.safeParse(body);
@@ -87,25 +71,24 @@ export function createApiClient(fetcher: typeof fetch = fetch): ApiClient {
   }
 
   return {
-    getFeatured: (signal) => request('/api/products/featured', featuredProductsResponseSchema, { signal: signal ?? null }),
-    getCategories: (signal) => request('/api/categories', categoriesResponseSchema, { signal: signal ?? null }),
+    getFeatured: (signal) => request(API_PATHS.featured, featuredProductsResponseSchema, signal),
+    getCategories: (signal) => request(API_PATHS.categories, categoriesResponseSchema, signal),
     list: async (query, signal) => {
       const result = catalogueQuerySchema.safeParse(query);
       if (!result.success) throw new ApiError('BAD_REQUEST');
       const search = catalogueParams(result.data).toString();
-      return request(`/api/products${search ? `?${search}` : ''}`, catalogueResponseSchema, { signal: signal ?? null, cache: 'no-store' });
+      return request(`${API_PATHS.products}${search ? `?${search}` : ''}`, catalogueResponseSchema, signal, { cache: 'no-store' });
     },
     getProduct: async (id, signal) => {
       const result = productIdParamSchema.safeParse(id);
       if (!result.success) throw new ApiError('BAD_REQUEST');
-      return request(`/api/products/${result.data}`, productResponseSchema, { signal: signal ?? null });
+      return request(API_PATHS.product(result.data), productResponseSchema, signal);
     },
     sendEnquiry: async (enquiry, signal) => {
       const result = enquirySchema.safeParse(enquiry);
-      if (!result.success) throw new ApiError('VALIDATION_ERROR');
-      return request('/api/enquiries', enquiryResponseSchema, {
-        method: 'POST', signal: signal ?? null, cache: 'no-store',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      if (!result.success) throw new ApiError('VALIDATION_ERROR', 0, result.error.issues.map((issue) => issue.path[0]));
+      return request(API_PATHS.enquiries, enquiryResponseSchema, signal, {
+        method: 'POST', cache: 'no-store',
         body: JSON.stringify(result.data),
       });
     },

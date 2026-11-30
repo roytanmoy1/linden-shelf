@@ -62,6 +62,14 @@ describe('same-origin API boundary', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it('returns editable field names for a rejected draft without sending any data', async () => {
+    const { client, fetcher } = setup();
+    await expect(client.sendEnquiry(enquiry({ name: '', email: 'invalid' }))).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR', status: 0, fields: ['name', 'email'],
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('posts trimmed JSON and requires a validated sent response', async () => {
     const { client, fetcher } = setup({ status: 'sent' });
     const signal = new AbortController().signal;
@@ -97,7 +105,7 @@ describe('same-origin API boundary', () => {
 
   it('preserves safe error codes and field names, never server text or submitted values', async () => {
     const { client } = setup({ error: {
-      code: 'VALIDATION_ERROR', message: 'private server detail', details: { email: ['private submitted value'] },
+      code: 'VALIDATION_ERROR', message: 'private server detail', details: { email: ['private submitted value'], body: ['ignored'] },
     } }, 422);
     await expect(client.sendEnquiry(enquiry())).rejects.toMatchObject({
       code: 'VALIDATION_ERROR', status: 422, fields: ['email'],

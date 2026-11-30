@@ -1,4 +1,7 @@
-# Reviewer Verification
+# Original Assessment Verification
+
+This is the 22 November PR #1 record, not evidence of a cloud deployment. The
+follow-up database and hosting criteria live in the [platform spec](features/platform/SPEC.md).
 
 All four pages of the brief were checked against the feature branch on
 22 November 2026. Start with the [quickstart](../README.md) and the
@@ -27,7 +30,7 @@ README-only baseline; the implementation is on `feature/catalogue`.
 | No secrets; no paid services or reviewer accounts | The root example config contains local defaults. Git and image contexts exclude real env files, keys and private material. Public Fake Store plus local Mailpit require no registration. |
 | Repository, source, tests, open feature PR into main | Review the [feature branch](https://github.com/roytanmoy1/linden-shelf/tree/feature/catalogue) against `main`. The review PR must stay open; sending the links is a separate candidate action. |
 | Setup, build and test instructions | The root README has prerequisites, commands, URLs, configuration and a map of the workspaces. |
-| AI notes, instructions, plan, 3-5 moments and an actual correction | [AI usage](../AI_USAGE.md) records the tool and editor model selections, links the instructions, and describes the plan, five decisions and mistakes caught during verification. |
+| AI notes, instructions, plan, 3-5 moments and an actual correction | [AI usage](../AI_USAGE.md) describes the tooling, plan, decisions and a concrete correction; it links the project instructions. |
 | Time-box, actual time and interview ownership | [Time log](time-log.md) separates planning, building, testing and review, including follow-up work beyond the target. The [walkthrough](interview.md) prepares the 45-minute discussion and a small live change. Candidate review time is not claimed. |
 
 ## Clean Release Evidence

@@ -1,9 +1,9 @@
 import { catalogueParams, sortLabels, type CatalogueQuery, type CatalogueResponse } from '@linden-shelf/contracts';
-import { ChevronDown, ChevronLeft, ChevronRight, RotateCcw, SearchX, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RotateCcw, SearchX, X } from 'lucide-react';
 import { Link, useLoaderData, useLocation, useNavigate, useNavigation, useParams, useRouteLoaderData } from 'react-router-dom';
 import { PageHeading } from '../app/page-heading.js';
 import type { ShellData } from '../app/shell.js';
-import { BrowseFilters } from './browse-filters.js';
+import { BrowseFilters, SelectPicker } from './browse-filters.js';
 import { priceLabel, ProductGrid } from './products.js';
 import './browse.css';
 
@@ -59,10 +59,10 @@ export function BrowsePage() {
       </header>
       <BrowseFilters key={location.pathname + location.search} filters={filters} categories={categories} apply={apply} activeCount={appliedFilters.length}
         clear={() => { void navigate(clearHref); }} />
-      <div className="result-tools"><label><span className="sort-caption">Sort by</span> <span className="select-picker sort-picker"><select disabled={navigation.state !== 'idle'} value={filters.sort ?? ''} onChange={(event) => {
+      <div className="result-tools"><label><span className="sort-caption">Sort by</span> <SelectPicker wrapperClassName="sort-picker" disabled={navigation.state !== 'idle'} value={filters.sort ?? ''} onChange={(event) => {
         const sort = event.currentTarget.value as CatalogueQuery['sort'];
         apply({ ...filters, page: undefined, sort: sort || undefined });
-      }}><option value="">Recommended</option>{Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><ChevronDown size={16} aria-hidden="true" /></span></label></div>
+      }}><option value="">Recommended</option>{Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectPicker></label></div>
       <div className="browse-results">
       {appliedFilters.length > 0 && <ul className="applied-filters" role="list" aria-label="Applied filters">{appliedFilters.map(([key, label]) =>
         <li key={key}><Link to={href({ ...filters, [key]: undefined, page: undefined })} aria-label={`Remove filter: ${label}`}>
